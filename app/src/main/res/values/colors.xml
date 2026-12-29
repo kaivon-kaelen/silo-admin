@@ -1,0 +1,7 @@
+<resources>
+    <color name="silo_bg">#05070D</color>
+    <color name="silo_blue">#2E5BFF</color>
+    <color name="silo_blue_dark">#001C8F</color>
+    <color name="silo_teal">#3ED6C4</color>
+    <color name="white">#FFFFFF</color>
+</resources>
