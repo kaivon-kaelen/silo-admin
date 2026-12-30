@@ -19,6 +19,8 @@ jobs:
     name: Tests et APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
 
@@ -104,3 +106,23 @@ jobs:
           path: artifacts/silo-admin.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publier l'APK dans la release Dernier build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: latest-build
+          SHA: ${{ github.sha }}
+        run: |
+          NOTES="APK le plus récent construit automatiquement depuis main (commit $SHA). Téléchargez silo-admin.apk ci-dessous : le fichier n'est pas compressé."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/silo-admin.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" artifacts/silo-admin.apk \
+              --target "$SHA" \
+              --title "Dernier build (main)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+          echo "APK direct : https://github.com/${{ github.repository }}/releases/download/$TAG/silo-admin.apk"
