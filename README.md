@@ -29,7 +29,9 @@ La console s'ouvre dans une WebView déjà connectée : l'application injecte le
 
 ### APK depuis les workflows
 
-- **Build APK** (`.github/workflows/build.yml`) : se déclenche à chaque `push`, à chaque `pull_request` et manuellement. Il lance les tests, construit l'APK debug et le publie en artefact `silo-admin-debug-apk` (onglet Actions du dépôt).
+- **Build APK** (`.github/workflows/build.yml`) : se déclenche à chaque `push`, à chaque `pull_request` et manuellement. Il lance les tests, construit un APK release signé avec la même clé que les releases et le publie en artefact `silo-admin-apk` (onglet Actions du dépôt). GitHub range l'artefact dans un zip : décompressez-le pour obtenir `silo-admin.apk`. Comme la clé de signature ne change pas, chaque nouvel APK s'installe par-dessus le précédent.
+
+> Si une ancienne version **debug** (`silo-admin-debug.apk`) est déjà installée, désinstallez-la une fois. L'APK signé a l'identifiant `org.siloserver.admin` et ne peut pas remplacer l'application debug (`org.siloserver.admin.debug`).
 - **Release APK** (`.github/workflows/release.yml`) : se déclenche uniquement manuellement depuis l'onglet Actions (**Release APK → Run workflow**). Saisissez la version (format SemVer sans `v`, par exemple `1.2.0`) et choisissez éventuellement une préversion. Le workflow construit l'APK release signé, crée le tag `v<version>` et publie la release GitHub avec l'APK en pièce jointe.
 
 ### Signature de la release (facultatif mais recommandé)
@@ -43,7 +45,9 @@ Ajoutez ces secrets dans **Settings → Secrets and variables → Actions** :
 | `ANDROID_KEY_ALIAS` | Alias de la clé |
 | `ANDROID_KEY_PASSWORD` | Mot de passe de la clé |
 
-Sans keystore, la release est signée avec la clé debug : elle s'installe, mais n'est pas adaptée à une distribution durable (les mises à jour futures signées avec une autre clé demanderont une désinstallation).
+Sans keystore, la release est signée avec la clé debug du runner : elle s'installe, mais les mises à jour suivantes échouent avec un conflit de signature (la clé debug change à chaque build). Configurez les secrets pour des APK mis à jour normalement.
+
+> Si une ancienne version **debug** (`org.siloserver.admin.debug`, artefact `silo-admin-debug.apk`) est déjà installée, désinstallez-la une fois. L'APK signé a l'identifiant `org.siloserver.admin` et ne peut pas remplacer l'application debug.
 
 ### Build local
 
