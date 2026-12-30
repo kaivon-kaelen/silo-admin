@@ -86,6 +86,7 @@ class SiloApi(private val store: SessionStore) {
         auth: Boolean,
         useProfile: Boolean,
         retryOn401: Boolean,
+        retryUnavailable: Int = 2,
     ): ApiResponse {
         val base = store.baseUrl.trimEnd('/').toHttpUrlOrNull()
             ?: throw ApiException(0, "L'adresse du serveur est invalide.")
@@ -123,12 +124,23 @@ class SiloApi(private val store: SessionStore) {
             throw ApiException(0, "Impossible de joindre le serveur. Vérifiez l'adresse et le réseau.")
         }
 
+        var unavailableDelayMs: Long? = null
         response.use { res ->
+            if (res.code == 503 && retryUnavailable > 0) {
+                // Silo answers 503 with Retry-After when the access policy times out.
+                // Evaluations are short, so the next attempt usually succeeds.
+                val retryAfterSeconds = res.header("Retry-After")?.trim()?.toLongOrNull() ?: 1L
+                unavailableDelayMs = retryAfterSeconds.coerceIn(0L, 3L) * 1000L
+                return@use
+            }
             val text = res.body?.string()
             if (res.code == 401 && auth && retryOn401) {
                 val refreshed = synchronized(refreshLock) { refreshAccessTokenLocked() }
                 if (refreshed) {
-                    return requestBlocking(method, path, body, query, headers, auth, useProfile, retryOn401 = false)
+                    return requestBlocking(
+                        method, path, body, query, headers, auth, useProfile,
+                        retryOn401 = false, retryUnavailable = retryUnavailable,
+                    )
                 }
             }
             if (res.isSuccessful) {
@@ -139,8 +151,22 @@ class SiloApi(private val store: SessionStore) {
                 throw SessionExpiredException()
             }
             val fallback = defaultHttpMessage(res.code)
-            throw ApiException(res.code, errorMessageFrom(text, fallback), codeFrom(text), text)
+            val rawMessage = errorMessageFrom(text, fallback)
+            val message = if (res.code == 503 && rawMessage.contains("viewer's access", ignoreCase = true)) {
+                "Le serveur n'a pas pu vérifier vos droits d'accès à temps. Réessayez dans un instant. Si le problème persiste, augmentez le délai d'évaluation de la politique d'accès (policy.eval_timeout_ms) dans les réglages Silo."
+            } else {
+                rawMessage
+            }
+            throw ApiException(res.code, message, codeFrom(text), text)
         }
+        unavailableDelayMs?.let { waitMs ->
+            if (waitMs > 0) Thread.sleep(waitMs)
+            return requestBlocking(
+                method, path, body, query, headers, auth, useProfile,
+                retryOn401 = retryOn401, retryUnavailable = retryUnavailable - 1,
+            )
+        }
+        throw ApiException(503, "Service temporairement indisponible.")
     }
 
     /** Must be called while holding [refreshLock]. */
