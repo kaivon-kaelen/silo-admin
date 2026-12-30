@@ -45,56 +45,66 @@ class DashboardViewModel(private val repository: AdminRepository) : ViewModel() 
         load(refresh = false)
     }
 
+    private var requestInFlight = false
+
     fun load(refresh: Boolean = false) {
-        if (_state.value.loading || _state.value.refreshing) return
+        if (requestInFlight) return
+        requestInFlight = true
         viewModelScope.launch {
-            val firstLoad = _state.value.stats == null
-            if (!firstLoad) _state.update { it.copy(refreshing = true, error = null) }
-            val hours = _state.value.rangeHours
+            try {
+                val firstLoad = _state.value.stats == null
+                _state.update {
+                    if (firstLoad) it.copy(loading = true, error = null)
+                    else it.copy(refreshing = true, error = null)
+                }
+                val hours = _state.value.rangeHours
 
-            val result = coroutineScope {
-                val stats = async { runCatching { repository.stats(refresh) } }
-                val sessions = async { runCatching { repository.sessions(20) } }
-                val libraries = async { runCatching { repository.listLibraries() } }
-                val timeseries = async { runCatching { repository.timeseries(hours) } }
-                val top = async { runCatching { repository.topActivity(7, 5) } }
-                val downloads = async { runCatching { repository.downloadsStats() } }
-                val status = async { runCatching { repository.serverStatus() } }
-                val build = async { runCatching { repository.buildLabel() } }
-                DashboardBundle(
-                    stats = stats.await(),
-                    sessions = sessions.await(),
-                    libraries = libraries.await(),
-                    timeseries = timeseries.await(),
-                    top = top.await(),
-                    downloads = downloads.await(),
-                    status = status.await(),
-                    build = build.await(),
-                )
-            }
+                val result = coroutineScope {
+                    val stats = async { runCatching { repository.stats(refresh) } }
+                    val sessions = async { runCatching { repository.sessions(20) } }
+                    val libraries = async { runCatching { repository.listLibraries() } }
+                    val timeseries = async { runCatching { repository.timeseries(hours) } }
+                    val top = async { runCatching { repository.topActivity(7, 5) } }
+                    val downloads = async { runCatching { repository.downloadsStats() } }
+                    val status = async { runCatching { repository.serverStatus() } }
+                    val build = async { runCatching { repository.buildLabel() } }
+                    DashboardBundle(
+                        stats = stats.await(),
+                        sessions = sessions.await(),
+                        libraries = libraries.await(),
+                        timeseries = timeseries.await(),
+                        top = top.await(),
+                        downloads = downloads.await(),
+                        status = status.await(),
+                        build = build.await(),
+                    )
+                }
 
-            val statsError = result.stats.exceptionOrNull()
-            if (statsError is SessionExpiredException) return@launch
-            val statsValue = result.stats.getOrNull()
-            _state.update { current ->
-                current.copy(
-                    loading = false,
-                    refreshing = false,
-                    stats = statsValue ?: current.stats,
-                    sessions = result.sessions.getOrNull() ?: current.sessions,
-                    libraries = result.libraries.getOrNull() ?: current.libraries,
-                    timeseries = result.timeseries.getOrNull() ?: current.timeseries,
-                    top = result.top.getOrNull() ?: current.top,
-                    downloads = result.downloads.getOrNull() ?: current.downloads,
-                    status = result.status.getOrNull() ?: current.status,
-                    build = result.build.getOrNull() ?: current.build,
-                    error = when {
-                        statsValue != null -> null
-                        current.stats != null -> null
-                        statsError != null -> statsError.message ?: "Impossible de charger les statistiques."
-                        else -> null
-                    },
-                )
+                val statsError = result.stats.exceptionOrNull()
+                if (statsError is SessionExpiredException) return@launch
+                val statsValue = result.stats.getOrNull()
+                _state.update { current ->
+                    current.copy(
+                        loading = false,
+                        refreshing = false,
+                        stats = statsValue ?: current.stats,
+                        sessions = result.sessions.getOrNull() ?: current.sessions,
+                        libraries = result.libraries.getOrNull() ?: current.libraries,
+                        timeseries = result.timeseries.getOrNull() ?: current.timeseries,
+                        top = result.top.getOrNull() ?: current.top,
+                        downloads = result.downloads.getOrNull() ?: current.downloads,
+                        status = result.status.getOrNull() ?: current.status,
+                        build = result.build.getOrNull() ?: current.build,
+                        error = when {
+                            statsValue != null -> null
+                            current.stats != null -> null
+                            statsError != null -> statsError.message ?: "Impossible de charger les statistiques."
+                            else -> null
+                        },
+                    )
+                }
+            } finally {
+                requestInFlight = false
             }
         }
     }
